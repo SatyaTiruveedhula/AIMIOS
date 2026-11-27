@@ -526,7 +526,7 @@ class KiteLiveFeed:
                             if getattr(setup, "peak_timestamp", None) is not None
                             else None
                         ),
-                        "peak_candle_id": item.get("peak_candle_id", 0),
+                        "peak_candle_id": int(getattr(setup, "peak_candle_id", 0) or 0),
                         "waiting_printed": bool(
                             getattr(setup, "waiting_printed", False)
                         ),
