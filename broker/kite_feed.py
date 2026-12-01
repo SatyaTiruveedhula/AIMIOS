@@ -392,8 +392,29 @@ class KiteFeed(BrokerBase):
 
         logger.info("Fetching historical data for %s", instrument)
         try:
+            interval_aliases = {
+                "1m": "minute",
+                "1min": "minute",
+                "1minute": "minute",
+                "5m": "5minute",
+                "5min": "5minute",
+                "15m": "15minute",
+                "15min": "15minute",
+                "30m": "30minute",
+                "30min": "30minute",
+                "60m": "60minute",
+                "60min": "60minute",
+                "1h": "60minute",
+                "1hour": "60minute",
+                "1d": "day",
+                "1day": "day",
+            }
+            normalized_interval = interval_aliases.get(
+                str(interval).strip().lower(),
+                str(interval).strip(),
+            )
             return self.client.historical_data(
-                instrument, start_date, end_date, interval
+                instrument, start_date, end_date, normalized_interval
             )
         except Exception as exc:
             logger.exception("Failed to fetch historical data for %s", instrument)

@@ -2490,7 +2490,7 @@ class KiteLiveFeed:
     # ========================================================
 
     def _replay_intraday_history(self) -> None:
-        """Replay the market day's missing 1-minute candles after restart/reconnect."""
+        """Replay the market day's missing 5-minute candles after restart/reconnect."""
         if self._broker.client is None:
             return
 
@@ -2547,7 +2547,7 @@ class KiteLiveFeed:
                     str(token),
                     start,
                     end,
-                    "1minute",
+                    "5minute",
                 )
                 if not isinstance(data, list):
                     continue
