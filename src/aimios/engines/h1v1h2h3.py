@@ -46,7 +46,7 @@ class H1V1H2H3Detector:
     def __init__(
         self,
         first_hour_minutes: int = 60,
-        min_wait_minutes: int = 0,
+        min_wait_minutes: int = 30,
         h1_v1_drop_pct: float = 0.002,
         h1_h2_upper_pct: float = 0.0009,
         h1_h3_lower_pct: float = 0.0,
@@ -115,7 +115,7 @@ class H1V1H2H3Detector:
             return 0.0
 
         # Broker candles expose previous_close; it is the required baseline
-        # for the +/-0.5% trigger. Prefer it over the opening price.
+        # for the +/-0.5% trigger. No opening-price fallback is allowed.
         for candle in sorted_history:
             previous_close = getattr(candle, "previous_close", None)
             if previous_close is not None:
@@ -365,6 +365,9 @@ class H1V1H2H3Detector:
 
         if state.trigger_direction is None:
             ref = float(state.reference_open)
+            if ref <= 0:
+                return []
+
             trigger_up = any(float(item.high) >= ref * 1.005 for item in sorted_history)
             trigger_down = any(
                 float(item.low) <= ref * 0.995 for item in sorted_history
@@ -498,6 +501,9 @@ class H1V1H2H3Detector:
 
         if state.trigger_direction is None:
             ref = float(state.reference_open)
+            if ref <= 0:
+                return None
+
             trigger_up = any(float(item.high) >= ref * 1.005 for item in sorted_history)
             trigger_down = any(
                 float(item.low) <= ref * 0.995 for item in sorted_history

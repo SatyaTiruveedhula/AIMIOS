@@ -1,16 +1,32 @@
 [
     {
         "symbol": "NIFTY",
-        "trigger_price": 25360.0,
-        "direction": "up",
+        "trigger_price": null,
+        "direction": "both",
         "label": "manual target",
-        "enabled": true
+        "enabled": true,
+        "resistance": null,
+        "support": null,
+        "previous_close_reversal": true
     },
     {
-        "symbol": "NIFTY",
-        "trigger_price": 25175.0,
-        "direction": "down",
-        "label": "NIFTY manual target",
-        "enabled": true
+        "symbol": "BANKNIFTY",
+        "trigger_price": null,
+        "direction": "both",
+        "label": "manual target",
+        "enabled": true,
+        "resistance": null,
+        "support": null,
+        "previous_close_reversal": true
+    },
+    {
+        "symbol": "SENSEX",
+        "trigger_price": null,
+        "direction": "both",
+        "label": "manual target",
+        "enabled": true,
+        "resistance": null,
+        "support": null,
+        "previous_close_reversal": true
     }
 ]

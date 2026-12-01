@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
@@ -1076,3 +1076,87 @@ class MWPatternEngine:
             "last_day_low": (signal.day_low if signal is not None else None),
             "last_signal": signal,
         }
+
+    # ========================================================
+    # TIMEFRAME DETECT
+    # ========================================================
+
+    def detect_timeframe(
+        self,
+        candles: List[Any],
+        timeframe: str,
+        symbol: str = "",
+    ) -> Optional[MWPatternSignal]:
+        """Detect M/W patterns on 5min, 1h, 1day, or 1week OHLC data."""
+        normalized = str(timeframe or "5m").lower().replace(" ", "")
+        if normalized in {"5m", "5min", "5minute"}:
+            aggregated = list(candles)
+        elif normalized in {"1h", "1hour", "60m"}:
+            aggregated = self._aggregate_candles(candles, "hour")
+        elif normalized in {"1d", "1day", "day"}:
+            aggregated = self._aggregate_candles(candles, "day")
+        elif normalized in {"1w", "1week", "week", "weekly"}:
+            aggregated = self._aggregate_candles(candles, "week")
+        else:
+            return None
+        signal = self.detect(aggregated, symbol=symbol)
+        if signal is not None:
+            return MWPatternSignal(
+                **{
+                    **signal.__dict__,
+                    "pattern": f"{normalized.upper()}_{signal.pattern}",
+                }
+            )
+        return None
+
+    @staticmethod
+    def _aggregate_candles(candles: List[Any], timeframe: str) -> List[Any]:
+        grouped: dict[Any, list[Any]] = {}
+        for candle in candles:
+            timestamp = getattr(candle, "timestamp", None)
+            if not timestamp:
+                continue
+            dt = (
+                timestamp.astimezone(INDIA_TZ)
+                if getattr(timestamp, "tzinfo", None)
+                else timestamp
+            )
+            if timeframe == "hour":
+                key = dt.replace(minute=(dt.minute // 60) * 60, second=0, microsecond=0)
+            elif timeframe == "day":
+                key = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            else:
+                monday = dt - timedelta(days=dt.weekday())
+                key = monday.replace(hour=0, minute=0, second=0, microsecond=0)
+            grouped.setdefault(key, []).append(candle)
+
+        result = []
+        for key in sorted(grouped):
+            items = grouped[key]
+            result.append(
+                type(
+                    "AggregatedCandle",
+                    (),
+                    {
+                        "timestamp": key,
+                        "open": float(
+                            getattr(items[0], "open", getattr(items[0], "close", 0.0))
+                        ),
+                        "high": max(
+                            float(getattr(c, "high", getattr(c, "close", 0.0)))
+                            for c in items
+                        ),
+                        "low": min(
+                            float(getattr(c, "low", getattr(c, "close", 0.0)))
+                            for c in items
+                        ),
+                        "close": float(
+                            getattr(items[-1], "close", getattr(items[-1], "ltp", 0.0))
+                        ),
+                        "volume": sum(
+                            float(getattr(c, "volume", 0.0) or 0.0) for c in items
+                        ),
+                    },
+                )()
+            )
+        return result

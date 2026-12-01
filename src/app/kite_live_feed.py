@@ -131,7 +131,7 @@ class KiteLiveFeed:
         # CANDLE BUFFER
         # ====================================================
 
-        self.candle_buffer = candle_buffer or CandleBuffer()
+        self.candle_buffer = candle_buffer or CandleBuffer(timeframe=300)
 
         # ----------------------------------------------------
         # EXISTING M/W PATTERN
@@ -1570,6 +1570,16 @@ class KiteLiveFeed:
                 self._on_day_extreme_alert(
                     instrument_id,
                     alert,
+                )
+
+            try:
+                self.user_alert_manager.process_candles(
+                    instrument_id,
+                    candles,
+                )
+            except Exception:
+                logger.exception(
+                    "User candle alert processing failed for %s", instrument_id
                 )
 
             h1v1h2h3_alerts = self.h1v1h2h3_detector.process_candle(

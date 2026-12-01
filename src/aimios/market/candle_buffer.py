@@ -511,6 +511,21 @@ class CandleBuffer:
                     ltp,
                 )
 
+                if self._pattern_detector is not None:
+                    try:
+                        detector_candles = list(self._history[instrument_id]) + [
+                            new_candle
+                        ]
+                        patterns = self._pattern_detector.detect(
+                            detector_candles[-6:],
+                        )
+                        if patterns:
+                            self._publish_pattern(instrument_id, patterns)
+                    except Exception:
+                        logger.exception(
+                            "Legacy PatternDetector failed for %s", instrument_id
+                        )
+
                 return
 
             # ------------------------------------------------
@@ -597,7 +612,11 @@ class CandleBuffer:
         if self._pattern_detector is not None:
             try:
                 completed_candles = list(self._history[instrument_id])
-                patterns = self._pattern_detector.detect(completed_candles)
+                current_candle = self._current.get(instrument_id)
+                detector_candles = completed_candles + (
+                    [current_candle] if current_candle is not None else []
+                )
+                patterns = self._pattern_detector.detect(detector_candles[-6:])
                 if patterns:
                     self._publish_pattern(instrument_id, patterns)
             except Exception:
@@ -1756,11 +1775,6 @@ class CandleBuffer:
                 None,
             )
 
-            self._session_id.pop(
-                instrument_id,
-                None,
-            )
-
             if self._day_extreme_sentinel is not None:
 
                 try:
@@ -1839,7 +1853,7 @@ class CandleBuffer:
 
                 return
 
-            self._session_id[instrument_id] += 1
+            self._session_id[instrument_id] = self._session_id.get(instrument_id, 1) + 1
 
             self._current.pop(
                 instrument_id,
@@ -1872,11 +1886,6 @@ class CandleBuffer:
             )
 
             self._next_candle_id.pop(
-                instrument_id,
-                None,
-            )
-
-            self._session_id.pop(
                 instrument_id,
                 None,
             )

@@ -681,6 +681,20 @@ class PatternDetector:
                 "entry": last,
             }
 
+        if middle < first and last > middle and last < first:
+            return {
+                "pattern": "V_REVERSAL",
+                "confidence": self._confidence(78.0),
+                "entry": last,
+            }
+
+        if middle > first and last < middle and last > first:
+            return {
+                "pattern": "V_REVERSAL",
+                "confidence": self._confidence(78.0),
+                "entry": last,
+            }
+
         return None
 
     # ========================================================
