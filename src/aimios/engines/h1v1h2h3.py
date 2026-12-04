@@ -108,6 +108,8 @@ class H1V1H2H3Detector:
 
     @staticmethod
     def _after_one_candle(timestamp: datetime, reference: datetime) -> bool:
+        timestamp = H1V1H2H3Detector._normalize_datetime(timestamp)
+        reference = H1V1H2H3Detector._normalize_datetime(reference)
         return timestamp >= reference + timedelta(minutes=5)
 
     @staticmethod
@@ -339,7 +341,7 @@ class H1V1H2H3Detector:
         v1_candidates = [
             item
             for item in sorted_history
-            if self._normalize_datetime(item.timestamp) >= h1_ts
+            if self._after_one_candle(self._normalize_datetime(item.timestamp), h1_ts)
             and float(item.high) > (h1 + v1_gap)
         ]
         if not v1_candidates:
@@ -679,8 +681,10 @@ class H1V1H2H3Detector:
                 v1_candidates = [
                     item
                     for item in sorted_history
-                    if self._normalize_datetime(item.timestamp) >= h1_ts
-                    and float(item.high) > h1 + v1_gap
+                    if self._after_one_candle(
+                        self._normalize_datetime(item.timestamp), h1_ts
+                    )
+                    and float(item.high) > (h1 + v1_gap)
                 ]
                 if v1_candidates:
                     v1 = max(float(item.high) for item in v1_candidates)

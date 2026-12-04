@@ -517,3 +517,57 @@ def test_h1v1h2h3_builds_separate_rounded_nifty_option_alerts() -> None:
     assert pe_alert["option_strike"] == 25700
     assert ce_alert["option_contract"] == "NIFTY 25700 CE"
     assert pe_alert["option_contract"] == "NIFTY 25700 PE"
+
+
+def test_pe_v1_requires_a_later_5_minute_candle() -> None:
+    previous_close = 25700.0
+    detector = H1V1H2H3Detector(min_wait_minutes=0)
+
+    candles = [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 15),
+            open=25690.0,
+            high=25620.0,
+            low=25550.0,
+            close=25600.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 20),
+            open=25560.0,
+            high=25650.0,
+            low=25560.0,
+            close=25640.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 25),
+            open=25640.0,
+            high=25670.0,
+            low=25555.0,
+            close=25580.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 30),
+            open=25580.0,
+            high=25590.0,
+            low=25570.0,
+            close=25585.0,
+            previous_close=previous_close,
+        ),
+    ]
+
+    setup = detector.reconcile_from_history("NIFTY", candles)
+    assert setup is not None
+    assert setup["direction"] == "down"
+
+    h1_ts = datetime(2026, 12, 4, 9, 15)
+    same_candle = candles[0]
+    next_candle = candles[1]
+    assert not detector._after_one_candle(
+        detector._normalize_datetime(same_candle.timestamp), h1_ts
+    )
+    assert detector._after_one_candle(
+        detector._normalize_datetime(next_candle.timestamp), h1_ts
+    )
