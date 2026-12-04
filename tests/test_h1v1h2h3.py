@@ -195,22 +195,22 @@ def test_h1_v1_h2_h3_uses_previous_close_for_trigger() -> None:
         SimpleNamespace(
             timestamp=datetime.strptime("09:30", "%H:%M").time(),
             open=81840.0,
-            high=82140.0,
-            low=81900.0,
+            high=82420.0,
+            low=82300.0,
             previous_close=previous_close,
         ),
         SimpleNamespace(
             timestamp=datetime.strptime("09:35", "%H:%M").time(),
-            open=81900.0,
-            high=82220.0,
-            low=81950.0,
+            open=81870.0,
+            high=81900.0,
+            low=81860.0,
             previous_close=previous_close,
         ),
         SimpleNamespace(
             timestamp=datetime.strptime("09:40", "%H:%M").time(),
-            open=82220.0,
-            high=82320.0,
-            low=82100.0,
+            open=81860.0,
+            high=81920.0,
+            low=81850.0,
             previous_close=previous_close,
         ),
     ]
@@ -452,3 +452,45 @@ def test_h1v1h2h3_restore_state_rebuilds_saved_timestamps() -> None:
     restored.restore_state(snapshot)
 
     assert restored.export_state()["daily_state"]
+
+
+def test_h1v1h2h3_uses_only_5_minute_candles_and_one_candle_spacing() -> None:
+    previous_close = 25690.0
+    detector = H1V1H2H3Detector(min_wait_minutes=0)
+
+    candles = [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 15),
+            open=25690.0,
+            high=25710.0,
+            low=25670.0,
+            close=25690.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 16),
+            open=25710.0,
+            high=25840.0,
+            low=25720.0,
+            close=25830.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 20),
+            open=25720.0,
+            high=25850.0,
+            low=25730.0,
+            close=25840.0,
+            previous_close=previous_close,
+        ),
+    ]
+
+    filtered = detector._sorted_history(candles)
+    assert len(filtered) == 2
+
+    assert detector._rounded_previous_close("NIFTY", 25690.0) == 25700.0
+    assert detector._rounded_previous_close("BANKNIFTY", 51234.0) == 51234.0
+
+    h1_ts = datetime(2026, 12, 4, 9, 20)
+    assert detector._after_one_candle(datetime(2026, 12, 4, 9, 25), h1_ts)
+    assert not detector._after_one_candle(datetime(2026, 12, 4, 9, 21), h1_ts)

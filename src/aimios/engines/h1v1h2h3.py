@@ -47,8 +47,8 @@ class H1V1H2H3Detector:
         self,
         first_hour_minutes: int = 60,
         min_wait_minutes: int = 30,
-        h1_v1_drop_pct: float = 0.002,
-        h1_h2_upper_pct: float = 0.0009,
+        h1_v1_drop_pct: float = 0.0015,
+        h1_h2_upper_pct: float = 0.0006,
         h1_h3_lower_pct: float = 0.0,
     ) -> None:
         self.first_hour_minutes = int(first_hour_minutes)
@@ -95,8 +95,31 @@ class H1V1H2H3Detector:
         raise TypeError(f"Unsupported candle timestamp type: {type(value)!r}")
 
     @staticmethod
+    def _rounded_previous_close(symbol: str, previous_close: float) -> float:
+        if str(symbol).strip().upper() == "NIFTY":
+            return round(previous_close / 50.0) * 50.0
+        return previous_close
+
+    @staticmethod
+    def _is_five_minute_timestamp(value: datetime) -> bool:
+        if value.minute % 5 != 0:
+            return False
+        return value.second == 0 and value.microsecond == 0
+
+    @staticmethod
+    def _after_one_candle(timestamp: datetime, reference: datetime) -> bool:
+        return timestamp >= reference + timedelta(minutes=5)
+
+    @staticmethod
     def _sorted_history(candles: Iterable[Any]) -> List[Any]:
-        result = list(candles)
+        result = []
+        for candle in candles:
+            try:
+                candle_dt = H1V1H2H3Detector._normalize_datetime(candle.timestamp)
+            except TypeError, ValueError:
+                continue
+            if H1V1H2H3Detector._is_five_minute_timestamp(candle_dt):
+                result.append(candle)
         result.sort(
             key=lambda candle: H1V1H2H3Detector._normalize_datetime(candle.timestamp)
         )
@@ -110,31 +133,41 @@ class H1V1H2H3Detector:
             day = timestamp.date().isoformat()
         return f"{symbol}:{day}"
 
-    def _reference_open(self, sorted_history: List[Any]) -> float:
+    def _reference_open(self, sorted_history: List[Any], symbol: str = "") -> float:
         if not sorted_history:
             return 0.0
 
-        # Broker candles expose previous_close; it is the required baseline
-        # for the +/-0.5% trigger. No opening-price fallback is allowed.
+        resolved_symbol = str(symbol).strip().upper()
+        if not resolved_symbol:
+            resolved_symbol = (
+                str(getattr(sorted_history[0], "symbol", "") or "").strip().upper()
+            )
+
+        previous_close = None
         for candle in sorted_history:
-            previous_close = getattr(candle, "previous_close", None)
-            if previous_close is not None:
+            candidate = getattr(candle, "previous_close", None)
+            if candidate is not None:
                 try:
-                    previous_close = float(previous_close)
-                    if previous_close > 0:
-                        return previous_close
+                    candidate = float(candidate)
+                    if candidate > 0:
+                        previous_close = candidate
+                        break
                 except TypeError, ValueError:
                     pass
+
+        if previous_close is not None:
+            return self._rounded_previous_close(resolved_symbol, previous_close)
 
         first = sorted_history[0]
         if hasattr(first, "open") and first.open is not None:
             try:
                 opening_price = float(first.open)
                 if opening_price > 0:
-                    return opening_price
+                    return self._rounded_previous_close(resolved_symbol, opening_price)
             except TypeError, ValueError:
                 pass
-        return (float(first.high) + float(first.low)) / 2.0
+        midpoint = (float(first.high) + float(first.low)) / 2.0
+        return self._rounded_previous_close(resolved_symbol, midpoint)
 
     def _reset_state(self, state: _H1V1H2H3State) -> None:
         state.reference_open = None
@@ -194,8 +227,9 @@ class H1V1H2H3Detector:
         sorted_history: List[Any],
         trigger_timestamp: datetime,
         direction: str,
+        symbol: str = "",
     ) -> Optional[Dict[str, Any]]:
-        reference_open = self._reference_open(sorted_history)
+        reference_open = self._reference_open(sorted_history, symbol)
         v1_gap = reference_open * self.h1_v1_drop_pct
         h2_gap = reference_open * self.h1_h2_upper_pct
 
@@ -217,7 +251,9 @@ class H1V1H2H3Detector:
             v1_candidates = [
                 item
                 for item in sorted_history
-                if self._normalize_datetime(item.timestamp) >= h1_ts
+                if self._after_one_candle(
+                    self._normalize_datetime(item.timestamp), h1_ts
+                )
                 and float(item.low) < (h1 - v1_gap)
             ]
             if not v1_candidates:
@@ -234,8 +270,8 @@ class H1V1H2H3Detector:
                 for item in sorted_history
                 if self._normalize_datetime(item.timestamp) >= v1_ts
                 and float(item.high) > v1
-                and float(item.high) < h1
                 and float(item.high) >= (h1 - h2_gap)
+                and float(item.high) <= (h1 + h2_gap)
             ]
             if not h2_candidates:
                 return None
@@ -305,7 +341,7 @@ class H1V1H2H3Detector:
             for item in sorted_history
             if self._normalize_datetime(item.timestamp) >= v1_ts
             and float(item.low) < v1
-            and float(item.low) > h1
+            and float(item.low) >= (h1 - h2_gap)
             and float(item.low) <= (h1 + h2_gap)
         ]
         if not h2_candidates:
@@ -361,7 +397,7 @@ class H1V1H2H3Detector:
             return []
 
         if state.reference_open is None:
-            state.reference_open = self._reference_open(sorted_history)
+            state.reference_open = self._reference_open(sorted_history, symbol)
 
         if state.trigger_direction is None:
             ref = float(state.reference_open)
@@ -422,6 +458,7 @@ class H1V1H2H3Detector:
                 sorted_history,
                 state.trigger_timestamp,
                 first_direction_key,
+                symbol,
             )
             if setup is not None:
                 h3_ts = setup["h3_ts"]
@@ -453,6 +490,7 @@ class H1V1H2H3Detector:
                     sorted_history,
                     state.first_alert_timestamp,
                     opposite_key,
+                    symbol,
                 )
                 if opposite_setup is not None:
                     opposite_h3_ts = opposite_setup["h3_ts"]
@@ -497,7 +535,7 @@ class H1V1H2H3Detector:
             return None
 
         if state.reference_open is None:
-            state.reference_open = self._reference_open(sorted_history)
+            state.reference_open = self._reference_open(sorted_history, symbol)
 
         if state.trigger_direction is None:
             ref = float(state.reference_open)
@@ -576,7 +614,9 @@ class H1V1H2H3Detector:
                 v1_candidates = [
                     item
                     for item in sorted_history
-                    if self._normalize_datetime(item.timestamp) >= h1_ts
+                    if self._after_one_candle(
+                        self._normalize_datetime(item.timestamp), h1_ts
+                    )
                     and float(item.low) < h1 - v1_gap
                 ]
                 if v1_candidates:
@@ -713,14 +753,6 @@ class H1V1H2H3Detector:
         if not isinstance(payload, dict):
             return
 
-        today = None
-        if payload:
-            for day_key in payload.get("daily_state", {}):
-                today = day_key
-
-        if today is None:
-            return
-
         if INDIA_TZ is not None:
             current_day = datetime.now(INDIA_TZ).date().isoformat()
         else:
@@ -754,9 +786,10 @@ class H1V1H2H3Detector:
             self._daily_state[day_key] = state
 
         for day_key, alerted in payload.get("daily_alerts", {}).items():
-            self._daily_alerts[day_key] = set(
-                alerted if isinstance(alerted, list) else []
-            )
+            if str(day_key).endswith(current_day):
+                self._daily_alerts[day_key] = set(
+                    alerted if isinstance(alerted, list) else []
+                )
 
     @staticmethod
     def _parse_saved_datetime(value: Any) -> Optional[datetime]:
@@ -772,16 +805,15 @@ class H1V1H2H3Detector:
         symbol: str,
         candles: Iterable[Any],
     ) -> Optional[Dict[str, Any]]:
-        """Rebuild and extend the active pattern from preserved OHLC history."""
+        """Rebuild and extend the active pattern from preserved 5-minute OHLC history."""
         sorted_history = self._sorted_history(candles)
         if not sorted_history:
             return None
 
         candle_dt = self._normalize_datetime(sorted_history[-1].timestamp)
-        day_key = self._day_key(symbol, candle_dt)
         state = self._ensure_state(symbol, sorted_history[-1])
 
-        reference_open = self._reference_open(sorted_history)
+        reference_open = self._reference_open(sorted_history, symbol)
         if reference_open > 0:
             state.reference_open = reference_open
 
@@ -827,9 +859,6 @@ class H1V1H2H3Detector:
         state.trigger_direction = direction
         state.trigger_timestamp = trigger_timestamp
 
-        # Recompute every stage from the beginning of the trigger after restart.
-        # This allows H1 and later points to adjust as newly restored OHLC
-        # candles extend or replace the in-progress pattern.
         state.h1 = None
         state.h1_timestamp = None
         state.v1 = None
@@ -846,6 +875,7 @@ class H1V1H2H3Detector:
             sorted_history,
             trigger_timestamp,
             direction_key,
+            symbol,
         )
 
         if setup is not None:
