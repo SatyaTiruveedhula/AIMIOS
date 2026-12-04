@@ -1813,6 +1813,8 @@ class KiteLiveFeed:
         h2 = alert.get("h2", "")
         h3 = alert.get("h3", "")
         waiting_minutes = alert.get("waiting_minutes", "")
+        option_contract = alert.get("option_contract", "")
+        option_strike = alert.get("option_strike", "")
 
         play_pattern_alert_beep()
 
@@ -1833,6 +1835,8 @@ class KiteLiveFeed:
         print(f"H2         : {h2}")
         print(f"H3         : {h3}")
         print(f"WAIT       : {waiting_minutes} min")
+        print(f"OPTION CONTRACT : {option_contract}")
+        print(f"OPTION STRIKE   : {option_strike}")
         print("=" * 60)
         print("")
 
@@ -2660,7 +2664,3 @@ def main() -> None:
     finally:
         if live_feed is not None:
             live_feed.stop()
-
-
-if __name__ == "__main__":
-    main()

@@ -97,7 +97,7 @@ class H1V1H2H3Detector:
     @staticmethod
     def _rounded_previous_close(symbol: str, previous_close: float) -> float:
         if str(symbol).strip().upper() == "NIFTY":
-            return round(previous_close / 50.0) * 50.0
+            return float((int(previous_close + 25.0) // 50) * 50)
         return previous_close
 
     @staticmethod
@@ -206,6 +206,19 @@ class H1V1H2H3Detector:
         waiting_minutes: float,
     ) -> Dict[str, Any]:
         candle_dt = self._normalize_datetime(candle.timestamp)
+        option_strike = (
+            int(self._rounded_previous_close(symbol, h3))
+            if symbol.upper() == "NIFTY"
+            else None
+        )
+        if symbol.upper() == "NIFTY":
+            option_strike = int(
+                round(self._reference_open([candle], symbol) / 50.0) * 50.0
+            )
+            option_contract = f"NIFTY {option_strike} {direction}"
+        else:
+            option_contract = f"{symbol} {direction}"
+
         return {
             "symbol": symbol,
             "pattern": "H1V1H2H3",
@@ -220,6 +233,8 @@ class H1V1H2H3Detector:
             "h3": float(h3),
             "waiting_minutes": round(waiting_minutes, 2),
             "logic": "undirectional_h1_v1_h2_h3",
+            "option_strike": option_strike,
+            "option_contract": option_contract,
         }
 
     def _pattern_for_direction(

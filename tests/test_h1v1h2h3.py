@@ -494,3 +494,26 @@ def test_h1v1h2h3_uses_only_5_minute_candles_and_one_candle_spacing() -> None:
     h1_ts = datetime(2026, 12, 4, 9, 20)
     assert detector._after_one_candle(datetime(2026, 12, 4, 9, 25), h1_ts)
     assert not detector._after_one_candle(datetime(2026, 12, 4, 9, 21), h1_ts)
+
+
+def test_h1v1h2h3_builds_separate_rounded_nifty_option_alerts() -> None:
+    detector = H1V1H2H3Detector()
+    candle = SimpleNamespace(
+        timestamp=datetime(2026, 12, 4, 10, 20),
+        high=25720.0,
+        low=25680.0,
+        close=25700.0,
+        previous_close=25690.0,
+    )
+
+    ce_alert = detector._build_alert(
+        "NIFTY", candle, "CE", 25720.0, 25680.0, 25710.0, 25690.0, 10.0
+    )
+    pe_alert = detector._build_alert(
+        "NIFTY", candle, "PE", 25680.0, 25720.0, 25690.0, 25710.0, 10.0
+    )
+
+    assert ce_alert["option_strike"] == 25700
+    assert pe_alert["option_strike"] == 25700
+    assert ce_alert["option_contract"] == "NIFTY 25700 CE"
+    assert pe_alert["option_contract"] == "NIFTY 25700 PE"

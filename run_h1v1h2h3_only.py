@@ -99,6 +99,8 @@ class H1V1H2H3LiveRunner:
             print(f"H3         : {alert['h3']}")
             print(f"WAIT       : {alert['waiting_minutes']} min")
             print(f"TIME       : {alert['timestamp']}")
+            print(f"OPTION STRIKE : {alert.get('option_strike', '')}")
+            print(f"OPTION ALERT : {alert.get('option_contract', '')}")
             print("=" * 70)
             print("")
 
