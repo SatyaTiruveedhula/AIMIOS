@@ -3,14 +3,14 @@ import os
 import sqlite3
 import threading
 import webbrowser
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from socketserver import ThreadingMixIn
 from pathlib import Path
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 from dotenv import load_dotenv
 from kiteconnect import KiteConnect
+from kiteconnect.exceptions import InputException, NetworkException, TokenException
 
 from broker.broker_base import BrokerBase
 
@@ -195,6 +195,12 @@ class KiteFeed(BrokerBase):
         logger.info("Entering KiteFeed.connect()")
         logger.info("Initializing KiteConnect client")
         self.client = KiteConnect(api_key=self.api_key)
+
+        # Reconnecting recreates KiteConnect, so reapply the existing session.
+        # The token itself is not refreshed here; login() validates it.
+        if self.access_token:
+            self.client.set_access_token(self.access_token)
+
         self.connected = True
         logger.info("KiteConnect client initialized")
 
@@ -212,10 +218,7 @@ class KiteFeed(BrokerBase):
             return False
 
         try:
-            # Apply cached token
             self.client.set_access_token(self.access_token)
-
-            # Validate token with Kite
             profile = self.client.profile()
 
             logger.info(
@@ -226,7 +229,14 @@ class KiteFeed(BrokerBase):
             self.logged_in = True
             return True
 
-        except Exception as exc:
+        except NetworkException as exc:
+            logger.warning(
+                "Could not validate cached Kite token due to network: %s", exc
+            )
+            self.logged_in = True
+            return True
+
+        except (InputException, TokenException) as exc:
             logger.warning("Cached Kite access token has expired or is invalid")
             logger.warning("Reason: %s", exc)
 
@@ -236,7 +246,7 @@ class KiteFeed(BrokerBase):
             try:
                 self.storage.delete_access_tokens()
                 logger.info("Expired cached token removed from storage")
-            except Exception:
+            except sqlite3.Error:
                 logger.warning("Could not remove expired token from storage")
 
             return False
@@ -318,7 +328,7 @@ class KiteFeed(BrokerBase):
         self.access_token = session_data.get("access_token")
         public_token = session_data.get("public_token")
         user_id = session_data.get("user_id")
-        created_at = datetime.now(timezone.utc)
+        created_at = datetime.now(UTC)
 
         if not self.access_token:
             raise KiteAuthError(
