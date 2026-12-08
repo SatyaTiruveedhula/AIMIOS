@@ -246,10 +246,6 @@ class H1V1H2H3Detector:
         direction: str,
         symbol: str = "",
     ) -> Optional[Dict[str, Any]]:
-        reference_open = self._reference_open(sorted_history, symbol)
-        v1_gap = reference_open * self.h1_v1_drop_pct
-        h2_gap = reference_open * self.h1_h2_upper_pct
-
         if direction == "up":
             h1_candidates = [
                 item
@@ -265,6 +261,7 @@ class H1V1H2H3Detector:
                 if float(item.high) == h1
             )
 
+            v1_gap = h1 * self.h1_v1_drop_pct
             v1_candidates = [
                 item
                 for item in sorted_history
@@ -282,6 +279,7 @@ class H1V1H2H3Detector:
                 if float(item.low) == v1
             )
 
+            h2_gap = h1 * self.h1_h2_upper_pct
             h2_candidates = [
                 item
                 for item in sorted_history
@@ -303,7 +301,7 @@ class H1V1H2H3Detector:
                 item
                 for item in sorted_history
                 if self._normalize_datetime(item.timestamp) >= h2_ts
-                and float(item.low) < h2
+                and float(item.low) < h2 - (h2 * self.h1_h3_lower_pct)
             ]
             if not h3_candidates:
                 return None
@@ -342,7 +340,7 @@ class H1V1H2H3Detector:
             item
             for item in sorted_history
             if self._after_one_candle(self._normalize_datetime(item.timestamp), h1_ts)
-            and float(item.high) > (h1 + v1_gap)
+            and float(item.high) > (h1 + h1 * self.h1_v1_drop_pct)
         ]
         if not v1_candidates:
             return None
@@ -353,6 +351,7 @@ class H1V1H2H3Detector:
             if float(item.high) == v1
         )
 
+        h2_gap = h1 * self.h1_h2_upper_pct
         h2_candidates = [
             item
             for item in sorted_history
@@ -374,7 +373,7 @@ class H1V1H2H3Detector:
             item
             for item in sorted_history
             if self._normalize_datetime(item.timestamp) >= h2_ts
-            and float(item.high) > h2
+            and float(item.high) > h2 + (h2 * self.h1_h3_lower_pct)
         ]
         if not h3_candidates:
             return None
@@ -603,9 +602,6 @@ class H1V1H2H3Detector:
         if trigger_timestamp is None:
             return None
 
-        v1_gap = ref * self.h1_v1_drop_pct
-        h2_gap = ref * self.h1_h2_upper_pct
-
         if state.trigger_direction == "up":
             h1_candidates = [
                 item
@@ -628,6 +624,7 @@ class H1V1H2H3Detector:
             v1 = None
             v1_ts = None
             if h1_ts is not None:
+                v1_gap = h1 * self.h1_v1_drop_pct
                 v1_candidates = [
                     item
                     for item in sorted_history
@@ -646,6 +643,7 @@ class H1V1H2H3Detector:
 
             h2 = None
             if v1 is not None and v1_ts is not None:
+                h2_gap = h1 * self.h1_h2_upper_pct
                 h2_candidates = [
                     item
                     for item in sorted_history
@@ -684,7 +682,7 @@ class H1V1H2H3Detector:
                     if self._after_one_candle(
                         self._normalize_datetime(item.timestamp), h1_ts
                     )
-                    and float(item.high) > (h1 + v1_gap)
+                    and float(item.high) > (h1 + h1 * self.h1_v1_drop_pct)
                 ]
                 if v1_candidates:
                     v1 = max(float(item.high) for item in v1_candidates)
@@ -696,6 +694,7 @@ class H1V1H2H3Detector:
 
             h2 = None
             if v1 is not None and v1_ts is not None:
+                h2_gap = h1 * self.h1_h2_upper_pct
                 h2_candidates = [
                     item
                     for item in sorted_history
@@ -829,7 +828,6 @@ class H1V1H2H3Detector:
         if not sorted_history:
             return None
 
-        candle_dt = self._normalize_datetime(sorted_history[-1].timestamp)
         state = self._ensure_state(symbol, sorted_history[-1])
 
         reference_open = self._reference_open(sorted_history, symbol)

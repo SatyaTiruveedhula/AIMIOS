@@ -571,3 +571,41 @@ def test_pe_v1_requires_a_later_5_minute_candle() -> None:
     assert detector._after_one_candle(
         detector._normalize_datetime(next_candle.timestamp), h1_ts
     )
+
+
+def test_h1_is_reference_for_v1_and_h2_distances() -> None:
+    previous_close = 800.0
+    detector = H1V1H2H3Detector(min_wait_minutes=0)
+
+    candles = [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 15),
+            open=800.0,
+            high=806.0,
+            low=799.0,
+            close=805.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 20),
+            open=806.0,
+            high=1000.0,
+            low=805.0,
+            close=998.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 4, 9, 25),
+            open=998.0,
+            high=999.0,
+            low=998.5,
+            close=998.7,
+            previous_close=previous_close,
+        ),
+    ]
+
+    setup = detector.reconcile_from_history("SENSEX", candles)
+
+    assert setup is not None
+    assert setup["direction"] == "up"
+    assert setup["h1"] == 1000.0
