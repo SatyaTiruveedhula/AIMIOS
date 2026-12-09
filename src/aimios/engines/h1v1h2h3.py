@@ -797,9 +797,7 @@ class H1V1H2H3Detector:
                 h3=item.get("h3"),
                 h3_timestamp=self._parse_saved_datetime(item.get("h3_timestamp")),
                 first_alert_direction=item.get("first_alert_direction"),
-                first_alert_timestamp=self._parse_saved_datetime(
-                    item.get("first_alert_timestamp")
-                ),
+                first_alert_timestamp=self._parse_saved_datetime(item.get("first_alert_timestamp")),
             )
             self._daily_state[day_key] = state
 
@@ -918,3 +916,267 @@ class H1V1H2H3Detector:
             "h2": state.h2,
             "h3": state.h3,
         }
+
+
+class DayExtremeH1V1H2H3Detector(H1V1H2H3Detector):
+    """Separate H1/V1/H2/H3 detector triggered from the live day high/low.
+
+    This detector does not use the opening-price 0.5% trigger.  It is intended
+    to run alongside the existing undirectional detector and may emit multiple
+    alerts when changing day extremes form distinct completed setups.
+    """
+
+    def __init__(
+        self,
+        min_wait_minutes: int = 30,
+        h1_v1_drop_pct: float = 0.0015,
+        h1_h2_upper_pct: float = 0.0006,
+        h1_h3_lower_pct: float = 0.0,
+    ) -> None:
+        super().__init__(
+            min_wait_minutes=min_wait_minutes,
+            h1_v1_drop_pct=h1_v1_drop_pct,
+            h1_h2_upper_pct=h1_h2_upper_pct,
+            h1_h3_lower_pct=h1_h3_lower_pct,
+        )
+        self._emitted_setup_keys: set[str] = set()
+
+    def _setup_for_day_high(
+        self,
+        sorted_history: List[Any],
+        day_high: float,
+    ) -> Optional[Dict[str, Any]]:
+        h1_candidates = [
+            item
+            for item in sorted_history
+            if float(item.high) >= day_high
+        ]
+        if not h1_candidates:
+            return None
+
+        h1_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h1_candidates
+            if float(item.high) >= day_high
+        )
+
+        h1 = day_high
+        v1_gap = h1 * self.h1_v1_drop_pct
+        v1_candidates = [
+            item
+            for item in sorted_history
+            if self._after_one_candle(
+                self._normalize_datetime(item.timestamp), h1_ts
+            )
+            and float(item.low) < (h1 - v1_gap)
+        ]
+        if not v1_candidates:
+            return None
+
+        v1 = min(float(item.low) for item in v1_candidates)
+        v1_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in v1_candidates
+            if float(item.low) == v1
+        )
+
+        h2_gap = h1 * self.h1_h2_upper_pct
+        h2_candidates = [
+            item
+            for item in sorted_history
+            if self._normalize_datetime(item.timestamp) >= v1_ts
+            and float(item.high) > v1
+            and float(item.high) >= (h1 - h2_gap)
+            and float(item.high) <= (h1 + h2_gap)
+        ]
+        if not h2_candidates:
+            return None
+
+        h2 = max(float(item.high) for item in h2_candidates)
+        h2_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h2_candidates
+            if float(item.high) == h2
+        )
+
+        h3_candidates = [
+            item
+            for item in sorted_history
+            if self._normalize_datetime(item.timestamp) >= h2_ts
+            and float(item.low) < h2 - (h2 * self.h1_h3_lower_pct)
+        ]
+        if not h3_candidates:
+            return None
+
+        h3 = min(float(item.low) for item in h3_candidates)
+        h3_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h3_candidates
+            if float(item.low) == h3
+        )
+        return {
+            "h1": h1,
+            "h1_ts": h1_ts,
+            "v1": v1,
+            "v1_ts": v1_ts,
+            "h2": h2,
+            "h2_ts": h2_ts,
+            "h3": h3,
+            "h3_ts": h3_ts,
+            "trigger_type": "day_high",
+        }
+
+    def _setup_for_day_low(
+        self,
+        sorted_history: List[Any],
+        day_low: float,
+    ) -> Optional[Dict[str, Any]]:
+        h1_candidates = [
+            item
+            for item in sorted_history
+            if float(item.low) <= day_low
+        ]
+        if not h1_candidates:
+            return None
+
+        h1_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h1_candidates
+            if float(item.low) <= day_low
+        )
+
+        h1 = day_low
+        v1_gap = h1 * self.h1_v1_drop_pct
+        v1_candidates = [
+            item
+            for item in sorted_history
+            if self._after_one_candle(
+                self._normalize_datetime(item.timestamp), h1_ts
+            )
+            and float(item.high) > (h1 + v1_gap)
+        ]
+        if not v1_candidates:
+            return None
+
+        v1 = max(float(item.high) for item in v1_candidates)
+        v1_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in v1_candidates
+            if float(item.high) == v1
+        )
+
+        h2_gap = h1 * self.h1_h2_upper_pct
+        h2_candidates = [
+            item
+            for item in sorted_history
+            if self._normalize_datetime(item.timestamp) >= v1_ts
+            and float(item.low) < v1
+            and float(item.low) >= (h1 - h2_gap)
+            and float(item.low) <= (h1 + h2_gap)
+        ]
+        if not h2_candidates:
+            return None
+
+        h2 = min(float(item.low) for item in h2_candidates)
+        h2_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h2_candidates
+            if float(item.low) == h2
+        )
+
+        h3_candidates = [
+            item
+            for item in sorted_history
+            if self._normalize_datetime(item.timestamp) >= h2_ts
+            and float(item.high) > h2 + (h2 * self.h1_h3_lower_pct)
+        ]
+        if not h3_candidates:
+            return None
+
+        h3 = max(float(item.high) for item in h3_candidates)
+        h3_ts = min(
+            self._normalize_datetime(item.timestamp)
+            for item in h3_candidates
+            if float(item.high) == h3
+        )
+        return {
+            "h1": h1,
+            "h1_ts": h1_ts,
+            "v1": v1,
+            "v1_ts": v1_ts,
+            "h2": h2,
+            "h2_ts": h2_ts,
+            "h3": h3,
+            "h3_ts": h3_ts,
+            "trigger_type": "day_low",
+        }
+
+    def process_candle(
+        self,
+        symbol: str,
+        candle: Any,
+        candles: Iterable[Any],
+        day_high: Optional[float] = None,
+        day_low: Optional[float] = None,
+    ) -> List[Dict[str, Any]]:
+        if candle is None:
+            return []
+
+        candle_dt = self._normalize_datetime(candle.timestamp)
+        day_key = self._day_key(symbol, candle_dt)
+        sorted_history = self._sorted_history(candles)
+        if not sorted_history:
+            return []
+
+        alerts: List[Dict[str, Any]] = []
+
+        setups = []
+        if day_high is not None and float(day_high) > 0:
+            high_setup = self._setup_for_day_high(sorted_history, float(day_high))
+            if high_setup is not None:
+                setups.append(("CE", high_setup))
+        if day_low is not None and float(day_low) > 0:
+            low_setup = self._setup_for_day_low(sorted_history, float(day_low))
+            if low_setup is not None:
+                setups.append(("PE", low_setup))
+
+        for direction, setup in setups:
+            h1_ts = setup["h1_ts"]
+            h3_ts = setup["h3_ts"]
+            waiting_minutes = (h3_ts - h1_ts).total_seconds() / 60.0
+            if waiting_minutes <= self.min_wait_minutes:
+                continue
+
+            setup_key = (
+                f"{day_key}:{direction}:{setup['h1_ts'].isoformat()}:"
+                f"{setup['v1_ts'].isoformat()}:{setup['h2_ts'].isoformat()}:"
+                f"{setup['h3_ts'].isoformat()}:{float(setup['h1'])}:"
+                f"{float(setup['v1'])}:{float(setup['h2'])}:{float(setup['h3'])}"
+            )
+            if setup_key in self._emitted_setup_keys:
+                continue
+
+            alert = self._build_alert(
+                symbol,
+                candle,
+                direction,
+                h1=float(setup["h1"]),
+                v1=float(setup["v1"]),
+                h2=float(setup["h2"]),
+                h3=float(setup["h3"]),
+                waiting_minutes=waiting_minutes,
+            )
+            alert["pattern"] = "H1V1H2H3_DAY_EXTREME"
+            alert["logic"] = (
+                "day_high_h1_v1_h2_h3"
+                if direction == "CE"
+                else "day_low_h1_v1_h2_h3"
+            )
+            alert["trigger_type"] = setup["trigger_type"]
+            alert["day_high"] = float(day_high) if day_high is not None else None
+            alert["day_low"] = float(day_low) if day_low is not None else None
+
+            self._emitted_setup_keys.add(setup_key)
+            alerts.append(alert)
+
+        return alerts

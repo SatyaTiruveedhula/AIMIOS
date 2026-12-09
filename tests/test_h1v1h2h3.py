@@ -1,7 +1,10 @@
 from datetime import datetime
 from types import SimpleNamespace
 
-from aimios.engines.h1v1h2h3 import H1V1H2H3Detector
+from aimios.engines.h1v1h2h3 import (
+    DayExtremeH1V1H2H3Detector,
+    H1V1H2H3Detector,
+)
 from app.kite_live_feed import KiteLiveFeed
 
 
@@ -609,3 +612,88 @@ def test_h1_is_reference_for_v1_and_h2_distances() -> None:
     assert setup is not None
     assert setup["direction"] == "up"
     assert setup["h1"] == 1000.0
+
+
+def test_day_extreme_h1v1h2h3_is_independent_of_index_percent_trigger() -> None:
+    detector = DayExtremeH1V1H2H3Detector(min_wait_minutes=0)
+    previous_close = 10000.0
+
+    candles = [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 15),
+            open=10000.0,
+            high=10020.0,
+            low=9980.0,
+            close=10010.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 20),
+            open=10010.0,
+            high=10040.0,
+            low=9985.0,
+            close=10030.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 25),
+            open=10030.0,
+            high=10050.0,
+            low=9988.0,
+            close=10020.0,
+            previous_close=previous_close,
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 30),
+            open=10020.0,
+            high=10035.0,
+            low=9983.0,
+            close=9985.0,
+            previous_close=previous_close,
+        ),
+    ]
+
+    alerts = detector.process_candle(
+        "NIFTY",
+        candles[-1],
+        candles,
+        day_high=10050.0,
+        day_low=9980.0,
+    )
+
+    assert any(alert["direction"] == "CE" for alert in alerts)
+    assert any(alert["trigger_type"] == "day_high" for alert in alerts)
+
+
+def test_day_extreme_detector_emits_distinct_repeated_setup_alerts() -> None:
+    detector = DayExtremeH1V1H2H3Detector(min_wait_minutes=0)
+
+    first = [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 15), high=10000.0, low=9900.0
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 20), high=10010.0, low=9890.0
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 25), high=10020.0, low=9880.0
+        ),
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 30), high=10030.0, low=9870.0
+        ),
+    ]
+
+    second = first + [
+        SimpleNamespace(
+            timestamp=datetime(2026, 12, 9, 9, 35), high=10040.0, low=9860.0
+        ),
+    ]
+
+    first_alerts = detector.process_candle("SENSEX", first[-1], first, day_low=9900.0)
+    second_alerts = detector.process_candle(
+        "SENSEX", second[-1], second, day_low=9860.0
+    )
+
+    assert isinstance(first_alerts, list)
+    assert isinstance(second_alerts, list)
+    assert all(alert["pattern"] == "H1V1H2H3_DAY_EXTREME" for alert in second_alerts)

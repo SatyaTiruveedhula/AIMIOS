@@ -24,7 +24,10 @@ from aimios.market.market_snapshot import (
 from aimios.engines.day_extreme_pattern_sentinel import (
     DayExtremePatternSentinel,
 )
-from aimios.engines.h1v1h2h3 import H1V1H2H3Detector
+from aimios.engines.h1v1h2h3 import (
+    DayExtremeH1V1H2H3Detector,
+    H1V1H2H3Detector,
+)
 from aimios.engines.macro_alerts import MacroNewsManager
 from aimios.engines.user_alerts import (
     UserInitiatedPriceAlertManager,
@@ -160,6 +163,7 @@ class KiteLiveFeed:
         # ====================================================
 
         self.h1v1h2h3_detector = H1V1H2H3Detector()
+        self.day_extreme_h1v1h2h3_detector = DayExtremeH1V1H2H3Detector()
 
         # ====================================================
         # USER-INITIATED PRICE ALERTS
@@ -1590,7 +1594,19 @@ class KiteLiveFeed:
             for alert in h1v1h2h3_alerts:
                 self._on_h1v1h2h3_alert(instrument_id, alert)
 
-            self._maybe_emit_cooled_signal_alert(instrument_id)
+            day_high = self.candle_buffer.get_day_high(instrument_id)
+            day_low = self.candle_buffer.get_day_low(instrument_id)
+            day_extreme_h1v1h2h3_alerts = (
+                self.day_extreme_h1v1h2h3_detector.process_candle(
+                    instrument_id,
+                    candle,
+                    candles,
+                    day_high=day_high,
+                    day_low=day_low,
+                )
+            )
+            for alert in day_extreme_h1v1h2h3_alerts:
+                self._on_h1v1h2h3_alert(instrument_id, alert)
 
         except Exception:
 
@@ -2401,33 +2417,19 @@ class KiteLiveFeed:
         play_pattern_alert_beep()
 
         print("")
-
         print("-" * 60)
-
         print(f"TIME       : {timestamp}")
-
         print(f"SYMBOL     : {symbol}")
-
         print(f"PATTERN    : " f"{pattern.get('pattern')}")
-
         print(f"DIRECTION  : " f"{pattern.get('direction')}")
-
         print(f"CONFIDENCE : " f"{pattern.get('confidence')}%")
-
         print(f"PRICE      : " f"{pattern.get('price')}")
-
         print(f"DAY HIGH   : " f"{pattern.get('day_high')}")
-
         print(f"DAY LOW    : " f"{pattern.get('day_low')}")
-
         print("-" * 60)
         print("")
 
-        self._append_pattern_log(
-            timestamp,
-            symbol,
-            pattern,
-        )
+        self._append_pattern_log(timestamp, symbol, pattern)
 
     # ========================================================
     # EXISTING PATTERN CSV
@@ -2466,26 +2468,11 @@ class KiteLiveFeed:
                 {
                     "timestamp": timestamp,
                     "symbol": symbol,
-                    "pattern": pattern.get(
-                        "pattern",
-                        "",
-                    ),
-                    "confidence": pattern.get(
-                        "confidence",
-                        0,
-                    ),
-                    "price": pattern.get(
-                        "price",
-                        0,
-                    ),
-                    "day_high": pattern.get(
-                        "day_high",
-                        0,
-                    ),
-                    "day_low": pattern.get(
-                        "day_low",
-                        0,
-                    ),
+                    "pattern": pattern.get("pattern", ""),
+                    "confidence": pattern.get("confidence", 0),
+                    "price": pattern.get("price", 0),
+                    "day_high": pattern.get("day_high", 0),
+                    "day_low": pattern.get("day_low", 0),
                 }
             )
 
