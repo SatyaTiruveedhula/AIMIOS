@@ -134,3 +134,76 @@ def test_user_alert_manager_emits_a_light_beep_when_triggered(monkeypatch) -> No
     assert calls
     assert calls[0][0] > 0
     assert calls[0][1] > 0
+
+
+def test_present_snapshot_report_is_emitted_once(capsys) -> None:
+    manager = UserInitiatedPriceAlertManager(
+        [
+            {
+                "symbol": "NIFTY",
+                "snapshot_request": True,
+                "waiting_for": "move beyond resistance",
+                "signal_waiting": "H1/V1/H2/H3 confirmation",
+            }
+        ]
+    )
+
+    snapshot = type(
+        "Snapshot",
+        (),
+        {
+            "ltp": 26120.0,
+            "open": 26050.0,
+            "high": 26180.0,
+            "low": 26020.0,
+            "close": 26080.0,
+        },
+    )()
+
+    manager.process_snapshot("NIFTY", snapshot)
+    manager.process_snapshot("NIFTY", snapshot)
+
+    output = capsys.readouterr().out
+    assert output.count("AIMIOS PRESENT MARKET SNAPSHOT") == 1
+    assert "TODAY MOVE" in output
+    assert "WAITING FOR" in output
+    assert "move beyond resistance" in output
+    assert "SIGNAL WAITING" in output
+    assert "H1/V1/H2/H3 confirmation" in output
+
+
+def test_snapshot_request_is_automatically_set_to_false(tmp_path: Path, capsys) -> None:
+    config_path = tmp_path / "user_alerts.json"
+    config_path.write_text(
+        json.dumps(
+            [
+                {
+                    "symbol": "NIFTY",
+                    "snapshot_request": True,
+                    "waiting_for": "movement",
+                    "signal_waiting": "pattern confirmation",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    manager = UserInitiatedPriceAlertManager(config_path=config_path)
+    snapshot = type(
+        "Snapshot",
+        (),
+        {
+            "ltp": 26120.0,
+            "open": 26050.0,
+            "high": 26180.0,
+            "low": 26020.0,
+            "close": 26080.0,
+        },
+    )()
+
+    manager.process_snapshot("NIFTY", snapshot)
+    manager.process_snapshot("NIFTY", snapshot)
+
+    payload = json.loads(config_path.read_text(encoding="utf-8"))
+    assert payload[0]["snapshot_request"] is False
+    assert capsys.readouterr().out.count("AIMIOS PRESENT MARKET SNAPSHOT") == 1
