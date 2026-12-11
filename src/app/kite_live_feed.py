@@ -29,10 +29,7 @@ from aimios.engines.h1v1h2h3 import (
     H1V1H2H3Detector,
 )
 from aimios.engines.macro_alerts import MacroNewsManager
-from aimios.engines.user_alerts import (
-    UserInitiatedPriceAlertManager,
-    play_pattern_alert_beep,
-)
+from aimios.engines.user_alerts import play_pattern_alert_beep
 
 try:
     from kiteconnect import KiteTicker
@@ -61,16 +58,6 @@ DEFAULT_INSTRUMENT_IDS = [
     "BANKNIFTY",
     "SENSEX",
 ]
-
-DEFAULT_USER_ALERTS = [
-    {
-        "symbol": "SENSEX",
-        "trigger_price": 80500.0,
-        "direction": "down",
-        "label": "manual target",
-    }
-]
-
 
 # ============================================================
 # OUTPUT CONTROL
@@ -164,24 +151,6 @@ class KiteLiveFeed:
 
         self.h1v1h2h3_detector = H1V1H2H3Detector()
         self.day_extreme_h1v1h2h3_detector = DayExtremeH1V1H2H3Detector()
-
-        # ====================================================
-        # USER-INITIATED PRICE ALERTS
-        # ====================================================
-
-        self.user_alerts_path = PROJECT_ROOT / "config" / "user_alerts.json"
-        self.user_alerts_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if not self.user_alerts_path.exists():
-            self.user_alerts_path.write_text(
-                json.dumps(DEFAULT_USER_ALERTS, indent=2),
-                encoding="utf-8",
-            )
-
-        self.user_alert_manager = UserInitiatedPriceAlertManager(
-            config_path=self.user_alerts_path,
-        )
-        self._user_alerts_last_mtime = self.user_alerts_path.stat().st_mtime
 
         # ====================================================
         # THREAD / CONTROL
@@ -1349,8 +1318,6 @@ class KiteLiveFeed:
 
                 self._last_prices[instrument_id] = snapshot.ltp
                 self._last_snapshots[instrument_id] = snapshot
-                self._reload_user_alerts_if_needed()
-                self.user_alert_manager.process_snapshot(instrument_id, snapshot)
                 self._save_runtime_state()
                 self._maybe_print_snapshots()
 
@@ -1576,16 +1543,6 @@ class KiteLiveFeed:
                     alert,
                 )
 
-            try:
-                self.user_alert_manager.process_candles(
-                    instrument_id,
-                    candles,
-                )
-            except Exception:
-                logger.exception(
-                    "User candle alert processing failed for %s", instrument_id
-                )
-
             h1v1h2h3_alerts = self.h1v1h2h3_detector.process_candle(
                 instrument_id,
                 candle,
@@ -1614,31 +1571,6 @@ class KiteLiveFeed:
                 "Day extreme processing failed for %s",
                 instrument_id,
             )
-
-    def _reload_user_alerts_if_needed(self) -> None:
-        if not self.user_alerts_path.exists():
-            return
-
-        current_mtime = self.user_alerts_path.stat().st_mtime
-        if current_mtime == self._user_alerts_last_mtime:
-            return
-
-        active_count = self.user_alert_manager.reload_from_file(self.user_alerts_path)
-        self._user_alerts_last_mtime = current_mtime
-
-        for symbol, snapshot in list(getattr(self, "_last_snapshots", {}).items()):
-            self.user_alert_manager.process_snapshot(symbol, snapshot)
-
-        print(
-            f"USER ALERTS RELOADED | config={self.user_alerts_path.name} | "
-            f"active={active_count}"
-        )
-
-    def reload_user_alerts(self) -> None:
-        if not self.user_alerts_path.exists():
-            return
-        self._user_alerts_last_mtime = 0.0
-        self._reload_user_alerts_if_needed()
 
     def _maybe_emit_cooled_signal_alert(
         self,
