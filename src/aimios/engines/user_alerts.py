@@ -67,6 +67,8 @@ class UserInitiatedPriceAlertManager:
         self,
         alerts: Iterable[dict[str, Any]] | None = None,
         config_path: str | Path | None = None,
+        beep_enabled: bool = True,
+        consume_snapshot_request: bool = True,
     ) -> None:
         self._alerts: dict[str, UserAlertConfig] = {}
         self._triggered: set[str] = set()
@@ -76,6 +78,8 @@ class UserInitiatedPriceAlertManager:
         self._reversal_active: dict[str, bool] = {}
         self._condensing_fired: set[str] = set()
         self._snapshot_reported: set[str] = set()
+        self._beep_enabled = bool(beep_enabled)
+        self._consume_snapshot_request_enabled = bool(consume_snapshot_request)
 
         if config_path is not None:
             self.load_from_file(config_path)
@@ -117,7 +121,7 @@ class UserInitiatedPriceAlertManager:
 
         label = str(alert.get("label") or "user target").strip() or "user target"
         enabled = bool(alert.get("enabled", True))
-        previous_close_reversal = bool(alert.get("previous_close_reversal, False"))
+        previous_close_reversal = bool(alert.get("previous_close_reversal", False))
         snapshot_request = bool(
             alert.get("snapshot_request", alert.get("snapshot", False))
         )
@@ -518,7 +522,7 @@ class UserInitiatedPriceAlertManager:
         if key in self._triggered:
             return
         self._triggered.add(key)
-        play_user_alert_beep()
+        self._beep()
         print("\n" + "=" * 60)
         print("AIMIOS USER INITIATED ALERT")
         print("=" * 60)
@@ -543,7 +547,7 @@ class UserInitiatedPriceAlertManager:
         if key in self._triggered:
             return
         self._triggered.add(key)
-        play_user_alert_beep()
+        self._beep()
         print("\n" + "=" * 60)
         print("AIMIOS USER INITIATED ALERT")
         print("=" * 60)
@@ -562,7 +566,7 @@ class UserInitiatedPriceAlertManager:
         direction: str,
         distance_pct: float,
     ) -> None:
-        play_user_alert_beep()
+        self._beep()
         print("\n" + "=" * 60)
         print("AIMIOS USER INITIATED ALERT")
         print("=" * 60)
@@ -580,7 +584,7 @@ class UserInitiatedPriceAlertManager:
         if key in self._triggered:
             return
         self._triggered.add(key)
-        play_user_alert_beep()
+        self._beep()
         print("\n" + "=" * 60)
         print("AIMIOS USER INITIATED ALERT")
         print("=" * 60)
@@ -595,3 +599,7 @@ class UserInitiatedPriceAlertManager:
         print(f"LABEL      : {alert.label}")
         print("SOURCE     : USER CONFIG")
         print("=" * 60 + "\n")
+
+    def _beep(self) -> None:
+        if getattr(self, "_beep_enabled", True):
+            play_user_alert_beep()
